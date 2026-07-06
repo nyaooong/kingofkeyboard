@@ -1,0 +1,217 @@
+<!-- Firebase SDK (모듈 방식) -->
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
+  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
+import { getFirestore, doc, setDoc, getDoc, updateDoc, collection, getDocs }
+  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+// ⚠️ 여기에 본인의 Firebase 설정을 붙여넣으세요
+const firebaseConfig = {
+  apiKey: "AIzaSyANXSy3JYgw377jZ9V8h62O1N_wjTksr0I",
+  authDomain: "king-of-keyboard.firebaseapp.com",
+  projectId: "king-of-keyboard",
+  storageBucket: "king-of-keyboard.firebasestorage.app",
+  messagingSenderId: "171734890041",
+  appId: "1:171734890041:web:15a834dd7fc5e6c790ffe8",
+  measurementId: "G-T0LKJYWLD0"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+const provider = new GoogleAuthProvider();
+// 💡 수정 1: 무조건 구글 계정 선택창을 띄우도록 강제 설정
+provider.setCustomParameters({ prompt: 'select_account' });
+
+let currentUser = null;
+let myData = null;
+
+/* ========== 타건음 (Web Audio API) ========== */
+let audioCtx = null;
+function playClick() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const t = audioCtx.currentTime;
+  const buffer = audioCtx.createBuffer(1, 800, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / 100);
+  const src = audioCtx.createBufferSource();
+  src.buffer = buffer;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = "bandpass"; filter.frequency.value = 1800; filter.Q.value = 3;
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.35, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+  src.connect(filter); filter.connect(gain); gain.connect(audioCtx.destination);
+  src.start(t); src.stop(t + 0.06);
+}
+document.addEventListener("keydown", playClick);
+document.addEventListener("click", (e) => { if (e.isTrusted) playClick(); });
+
+/* ========== 목표 자동 추천 로직 ========== */
+function recommendTarget(start) {
+  if (start <= 0) return 0;
+  if (start < 100) return start + 120;
+  if (start < 250) return start + 80;
+  if (start < 400) return start + 50;
+  return start + 30;
+}
+
+document.getElementById("startWPM").addEventListener("input", (e) => {
+  const s = Number(e.target.value);
+  const rec = recommendTarget(s);
+  if (rec > 0) {
+    document.getElementById("recommendHint").textContent = `추천 목표: ${rec} 타`;
+    if (!document.getElementById("targetWPM").value) {
+      document.getElementById("targetWPM").value = rec;
+    }
+  }
+});
+
+/* ========== 💡 수정 2: 화면 초기화 함수 추가 ========== */
+// 로그아웃 하거나, 데이터를 아직 입력하지 않은 새 사용자가 들어왔을 때 화면을 싹 비워줍니다.
+function resetUI() {
+  myData = null;
+  // 입력칸 비우기
+  document.getElementById("startWPM").value = "";
+  document.getElementById("targetWPM").value = "";
+  document.getElementById("currentWPM").value = "";
+  document.getElementById("recommendHint").textContent = "";
+  
+  // 통계 화면 비우기
+  document.getElementById("s-start").textContent = "-";
+  document.getElementById("s-target").textContent = "-";
+  document.getElementById("s-r1").textContent = "-";
+  document.getElementById("s-r2").textContent = "-";
+  document.getElementById("s-r3").textContent = "-";
+  document.getElementById("s-r4").textContent = "-";
+  document.getElementById("s-ach").textContent = "-";
+  document.getElementById("s-bar").style.width = "0%";
+
+  // 입력창(1회차 화면)만 보이고, 통계창은 다시 숨기기
+  document.getElementById("setupCard").classList.remove("hidden");
+  document.getElementById("roundCard").classList.add("hidden");
+  document.getElementById("statusCard").classList.add("hidden");
+}
+
+/* ========== 인증 ========== */
+document.getElementById("loginBtn").onclick = () => signInWithPopup(auth, provider);
+document.getElementById("logoutBtn").onclick = async () => {
+  await signOut(auth);
+  alert("로그아웃 되었습니다.");
+};
+
+onAuthStateChanged(auth, async (user) => {
+  if (user) {
+    currentUser = user;
+    document.getElementById("loginView").classList.add("hidden");
+    document.getElementById("mainView").classList.remove("hidden");
+    document.getElementById("userName").textContent = user.displayName;
+    document.getElementById("userEmail").textContent = user.email;
+    await loadMyData();
+    await loadTop3();
+  } else {
+    // 💡 로그아웃 상태일 때 화면 초기화 함수 실행
+    currentUser = null;
+    resetUI();
+    document.getElementById("loginView").classList.remove("hidden");
+    document.getElementById("mainView").classList.add("hidden");
+  }
+});
+
+/* ========== 데이터 로드/저장 ========== */
+async function loadMyData() {
+  const ref = doc(db, "students", currentUser.uid);
+  const snap = await getDoc(ref);
+  if (snap.exists()) {
+    myData = snap.data();
+    document.getElementById("setupCard").classList.add("hidden");
+    document.getElementById("roundCard").classList.remove("hidden");
+    document.getElementById("statusCard").classList.remove("hidden");
+    renderStatus();
+  } else {
+    // 💡 데이터가 없는 신규 사용자일 경우에도 화면 초기화 함수 실행
+    resetUI();
+  }
+}
+
+document.getElementById("saveSetup").onclick = async () => {
+  const start = Number(document.getElementById("startWPM").value);
+  const target = Number(document.getElementById("targetWPM").value);
+  if (!start || !target || target <= start) {
+    alert("시작 타수와 목표 타수를 올바르게 입력하세요 (목표 > 시작).");
+    return;
+  }
+  const data = {
+    name: currentUser.displayName,
+    email: currentUser.email,
+    startWPM: start,
+    targetWPM: target,
+    r1: start,
+    achievement: 0,
+    updatedAt: Date.now()
+  };
+  await setDoc(doc(db, "students", currentUser.uid), data);
+  myData = data;
+  document.getElementById("setupCard").classList.add("hidden");
+  document.getElementById("roundCard").classList.remove("hidden");
+  document.getElementById("statusCard").classList.remove("hidden");
+  renderStatus();
+  await loadTop3();
+};
+
+document.getElementById("saveRound").onclick = async () => {
+  const round = document.getElementById("roundSelect").value;
+  const val = Number(document.getElementById("currentWPM").value);
+  if (!val) { alert("타수를 입력하세요."); return; }
+  const update = { [round]: val, updatedAt: Date.now() };
+  
+  const latest = val;
+  const ach = Math.max(0, Math.round((latest - myData.startWPM) / (myData.targetWPM - myData.startWPM) * 100));
+  update.achievement = ach;
+  
+  await updateDoc(doc(db, "students", currentUser.uid), update);
+  myData = { ...myData, ...update };
+  
+  // 입력칸 비워주기 (편의성)
+  document.getElementById("currentWPM").value = "";
+  
+  renderStatus();
+  await loadTop3();
+  alert("저장되었습니다.");
+};
+
+/* ========== 화면 렌더 ========== */
+function renderStatus() {
+  document.getElementById("s-start").textContent = myData.startWPM + " 타";
+  document.getElementById("s-target").textContent = myData.targetWPM + " 타";
+  ["r1","r2","r3","r4"].forEach(k => {
+    document.getElementById("s-"+k).textContent = myData[k] ? myData[k] + " 타" : "-";
+  });
+  const ach = myData.achievement || 0;
+  document.getElementById("s-ach").textContent = ach + " %";
+  document.getElementById("s-bar").style.width = Math.min(100, ach) + "%";
+}
+
+async function loadTop3() {
+  try {
+    const snaps = await getDocs(collection(db, "students"));
+    const arr = [];
+    snaps.forEach(s => {
+      const d = s.data();
+      arr.push({ name: d.name, ach: d.achievement || 0 });
+    });
+    arr.sort((a,b) => b.ach - a.ach);
+    const top3 = arr.slice(0, 3);
+    const medals = ["gold", "silver", "bronze"];
+    const labels = ["1위", "2위", "3위"];
+    const html = top3.map((s, i) =>
+      `<div class="rank ${medals[i]}"><span>${labels[i]} · ${s.name}</span><b>${s.ach} %</b></div>`
+    ).join("");
+    document.getElementById("topList").innerHTML = html || "아직 데이터가 없습니다.";
+  } catch (e) {
+    document.getElementById("topList").textContent = "랭킹을 불러오는데 실패했습니다.";
+  }
+}
+</script>
