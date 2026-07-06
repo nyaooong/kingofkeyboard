@@ -9,7 +9,6 @@
     font-family: 'Pretendard', -apple-system, sans-serif;
     min-height: 100vh;
     color: #1f2937;
-    /* SVG 키보드 배경 (반복 패턴) */
     background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='90' viewBox='0 0 240 90'><g fill='none' stroke='%23cbd5e1' stroke-width='1.2'><rect x='6' y='6' width='24' height='24' rx='4'/><rect x='36' y='6' width='24' height='24' rx='4'/><rect x='66' y='6' width='24' height='24' rx='4'/><rect x='96' y='6' width='24' height='24' rx='4'/><rect x='126' y='6' width='24' height='24' rx='4'/><rect x='156' y='6' width='24' height='24' rx='4'/><rect x='186' y='6' width='24' height='24' rx='4'/><rect x='216' y='6' width='18' height='24' rx='4'/><rect x='12' y='36' width='24' height='24' rx='4'/><rect x='42' y='36' width='24' height='24' rx='4'/><rect x='72' y='36' width='24' height='24' rx='4'/><rect x='102' y='36' width='24' height='24' rx='4'/><rect x='132' y='36' width='24' height='24' rx='4'/><rect x='162' y='36' width='24' height='24' rx='4'/><rect x='192' y='36' width='24' height='24' rx='4'/><rect x='60' y='66' width='120' height='18' rx='4'/></g></svg>");
     background-size: 240px 90px;
     background-color: #eef2f7;
@@ -70,7 +69,6 @@
 <body>
 
 <div class="container">
-
   <!-- 로그인 화면 -->
   <div id="loginView" class="card">
     <h1>타자 목표 관리</h1>
@@ -145,11 +143,9 @@
       <h2>우리 반 목표 도달도 Top 3</h2>
       <div id="topList">불러오는 중...</div>
     </div>
-
   </div>
 </div>
 
-<!-- Firebase SDK (모듈 방식) -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
@@ -157,9 +153,9 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChang
 import { getFirestore, doc, setDoc, getDoc, updateDoc, collection, getDocs }
   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 
-// ⚠️ 아래 정보를 본인의 Firebase 콘솔 정보로 교체하세요! (따옴표와 쉼표 주의)
+// ⚠️ 여기에 본인의 Firebase 정보를 따옴표와 쉼표를 유지한 채로 넣어주세요!
 const firebaseConfig = {
-  apiKey: "AIzaSyANXSy3JYgw377jZ9V8h62O1N_wjTksr0I",
+   apiKey: "AIzaSyANXSy3JYgw377jZ9V8h62O1N_wjTksr0I",
   authDomain: "king-of-keyboard.firebaseapp.com",
   projectId: "king-of-keyboard",
   storageBucket: "king-of-keyboard.firebasestorage.app",
@@ -178,10 +174,11 @@ provider.setCustomParameters({ prompt: 'select_account' });
 let currentUser = null;
 let myData = null;
 
-/* ========== 타건음 (Web Audio API) ========== */
+/* ========== 타건음 ========== */
 let audioCtx = null;
 function playClick() {
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
   const t = audioCtx.currentTime;
   const buffer = audioCtx.createBuffer(1, 800, audioCtx.sampleRate);
   const data = buffer.getChannelData(0);
@@ -208,18 +205,21 @@ function recommendTarget(start) {
   return start + 30;
 }
 
-document.getElementById("startWPM").addEventListener("input", (e) => {
-  const s = Number(e.target.value);
-  const rec = recommendTarget(s);
-  if (rec > 0) {
-    document.getElementById("recommendHint").textContent = `추천 목표: ${rec} 타`;
-    if (!document.getElementById("targetWPM").value) {
-      document.getElementById("targetWPM").value = rec;
+const startWPMInput = document.getElementById("startWPM");
+if(startWPMInput) {
+  startWPMInput.addEventListener("input", (e) => {
+    const s = Number(e.target.value);
+    const rec = recommendTarget(s);
+    if (rec > 0) {
+      document.getElementById("recommendHint").textContent = `추천 목표: ${rec} 타`;
+      if (!document.getElementById("targetWPM").value) {
+        document.getElementById("targetWPM").value = rec;
+      }
     }
-  }
-});
+  });
+}
 
-/* ========== 화면 초기화 함수 ========== */
+/* ========== 화면 초기화 ========== */
 function resetUI() {
   myData = null;
   document.getElementById("startWPM").value = "";
@@ -265,7 +265,7 @@ onAuthStateChanged(auth, async (user) => {
   }
 });
 
-/* ========== 데이터 로드/저장 ========== */
+/* ========== 데이터 저장 / 로드 ========== */
 async function loadMyData() {
   const ref = doc(db, "students", currentUser.uid);
   const snap = await getDoc(ref);
@@ -299,64 +299,4 @@ document.getElementById("saveSetup").onclick = async () => {
   await setDoc(doc(db, "students", currentUser.uid), data);
   myData = data;
   document.getElementById("setupCard").classList.add("hidden");
-  document.getElementById("roundCard").classList.remove("hidden");
-  document.getElementById("statusCard").classList.remove("hidden");
-  renderStatus();
-  await loadTop3();
-};
-
-document.getElementById("saveRound").onclick = async () => {
-  const round = document.getElementById("roundSelect").value;
-  const val = Number(document.getElementById("currentWPM").value);
-  if (!val) { alert("타수를 입력하세요."); return; }
-  const update = { [round]: val, updatedAt: Date.now() };
-  
-  const latest = val;
-  const ach = Math.max(0, Math.round((latest - myData.startWPM) / (myData.targetWPM - myData.startWPM) * 100));
-  update.achievement = ach;
-  
-  await updateDoc(doc(db, "students", currentUser.uid), update);
-  myData = { ...myData, ...update };
-  
-  document.getElementById("currentWPM").value = "";
-  
-  renderStatus();
-  await loadTop3();
-  alert("저장되었습니다.");
-};
-
-/* ========== 화면 렌더 ========== */
-function renderStatus() {
-  document.getElementById("s-start").textContent = myData.startWPM + " 타";
-  document.getElementById("s-target").textContent = myData.targetWPM + " 타";
-  ["r1","r2","r3","r4"].forEach(k => {
-    document.getElementById("s-"+k).textContent = myData[k] ? myData[k] + " 타" : "-";
-  });
-  const ach = myData.achievement || 0;
-  document.getElementById("s-ach").textContent = ach + " %";
-  document.getElementById("s-bar").style.width = Math.min(100, ach) + "%";
-}
-
-async function loadTop3() {
-  try {
-    const snaps = await getDocs(collection(db, "students"));
-    const arr = [];
-    snaps.forEach(s => {
-      const d = s.data();
-      arr.push({ name: d.name, ach: d.achievement || 0 });
-    });
-    arr.sort((a,b) => b.ach - a.ach);
-    const top3 = arr.slice(0, 3);
-    const medals = ["gold", "silver", "bronze"];
-    const labels = ["1위", "2위", "3위"];
-    const html = top3.map((s, i) =>
-      `<div class="rank ${medals[i]}"><span>${labels[i]} · ${s.name}</span><b>${s.ach} %</b></div>`
-    ).join("");
-    document.getElementById("topList").innerHTML = html || "아직 데이터가 없습니다.";
-  } catch (e) {
-    document.getElementById("topList").textContent = "랭킹을 불러오는데 실패했습니다.";
-  }
-}
-</script>
-</body>
-</html>
+  document.getElementById("
